@@ -9,7 +9,7 @@ const LAYOUT_MODE_PRESETS = {
         adaptiveLayout: true,
         smartCrop: true,
         analyzeShotType: false,
-        classifyCharacters: true,
+        classifyCharacters: false,
         perspectiveWarp: false,
     },
     simple: {

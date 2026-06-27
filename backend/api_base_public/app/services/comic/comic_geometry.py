@@ -487,12 +487,9 @@ class Polygon:
         
         # Convert numpy array to PIL Image if necessary
         if isinstance(pil_image, np.ndarray):
-            # Convert BGR (OpenCV default) to RGB if 3 channels
-            if len(pil_image.shape) == 3 and pil_image.shape[2] == 3:
-                import cv2
-                pil_image = PILImage.fromarray(cv2.cvtColor(pil_image, cv2.COLOR_BGR2RGB))
-            else:
-                pil_image = PILImage.fromarray(pil_image)
+            # The numpy array from fit_image_to_panel is already in RGB format.
+            # No conversion is needed, convert directly to PIL Image.
+            pil_image = PILImage.fromarray(pil_image)
 
         verts = np.array(shrunk_vertices, dtype=np.float64)
         if len(verts) < 3:

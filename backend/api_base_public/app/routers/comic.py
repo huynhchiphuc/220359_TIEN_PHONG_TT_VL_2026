@@ -138,7 +138,7 @@ try:
     VALIDATION_AVAILABLE = True
 except ImportError:
     VALIDATION_AVAILABLE = False
-    print("⚠️  Validation module không có.")
+    print("[WARNING] Validation module khong co.")
 
 
 # ── Cấu hình ──────────────────────────────────────────────────────────────────
@@ -156,7 +156,7 @@ router = APIRouter(prefix="/comic", tags=["comic"])
 def upload_session_to_cloudinary_bg(session_id: str):
     """Background task: Upload generated comic pages to Cloudinary & update database."""
     if not CLOUDINARY_ENABLED:
-        print("⚠️ Cloudinary disabled: missing CLOUDINARY_URL or key settings")
+        print("[WARNING] Cloudinary disabled: missing CLOUDINARY_URL or key settings")
         return
         
     output_folder = os.path.join(OUTPUT_FOLDER, session_id)
@@ -168,7 +168,7 @@ def upload_session_to_cloudinary_bg(session_id: str):
                  list(Path(output_folder).glob('page_*.jpg')))
 
         if not pages:
-            print(f"⚠️ No pages found for cloud sync session={session_id}")
+            print(f"[WARNING] No pages found for cloud sync session={session_id}")
             return
 
         project_id = None
@@ -185,9 +185,9 @@ def upload_session_to_cloudinary_bg(session_id: str):
                 cursor.execute("DELETE FROM comic_pages WHERE project_id = %s", (project_id,))
                 conn.commit()
             else:
-                print(f"⚠️ No comic_projects row for session={session_id}, will upload cloud only")
+                print(f"[WARNING] No comic_projects row for session={session_id}, will upload cloud only")
         except Exception as db_open_err:
-            print(f"⚠️ DB unavailable for cloud sync session={session_id}: {db_open_err}")
+            print(f"[WARNING] DB unavailable for cloud sync session={session_id}: {db_open_err}")
             project_id = None
 
         for page_idx, page_path in enumerate(sorted(pages), 1):
@@ -218,9 +218,9 @@ def upload_session_to_cloudinary_bg(session_id: str):
             cursor.close()
         if conn:
             conn.close()
-        print(f"☁️ Successfully backed up session {session_id} to Cloudinary.")
+        print(f"[CLOUD] Successfully backed up session {session_id} to Cloudinary.")
     except Exception as e:
-        print(f"⚠️ Cloudinary background task error: {e}")
+        print(f"[WARNING] Cloudinary background task error: {e}")
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
@@ -306,7 +306,7 @@ async def upload_files(files: List[UploadFile] = File(...), user: dict = Depends
 
             if os.path.exists(filepath) and os.path.getsize(filepath) > 0:
                 uploaded_files.append(safe_name)
-                print(f"  ✅ [{idx}] {fname} → {safe_name} ({img_w}×{img_h}px, {file_size/1024:.1f}KB)")
+                print(f"  [OK] [{idx}] {fname} -> {safe_name} ({img_w}x{img_h}px, {file_size/1024:.1f}KB)")
             else:
                 errors.append(f"{fname}: Lưu file thất bại")
         except Exception as e:
@@ -336,9 +336,9 @@ async def upload_files(files: List[UploadFile] = File(...), user: dict = Depends
         conn.commit()
         cursor.close()
         conn.close()
-        print(f"✅ Session {session_id} saved to database with {len(uploaded_files)} images")
+        print(f"[OK] Session {session_id} saved to database with {len(uploaded_files)} images")
     except Exception as e:
-        print(f"⚠️  Database save failed (continuing anyway): {e}")
+        print(f"[WARNING] Database save failed (continuing anyway): {e}")
     
     # ── Legacy DB Manager (optional) ──
     if _ensure_db_managers():
@@ -413,12 +413,12 @@ async def generate_comic(
 
     output_folder = os.path.join(OUTPUT_FOLDER, data.session_id)
 
-    # 🆕 Clear physical output folder
+    # Clear physical output folder
     if os.path.exists(output_folder):
         try:
             shutil.rmtree(output_folder)
         except Exception as e:
-            print(f"⚠️  Không xóa được output cũ: {e}")
+            print(f"[WARNING] Khong xoa duoc output cu: {e}")
             # Fallback: cố gắng xóa từng file
             for f in Path(output_folder).glob('*'):
                 try: f.unlink()
@@ -426,7 +426,7 @@ async def generate_comic(
 
     os.makedirs(output_folder, exist_ok=True)
 
-    # 🆕 Clear database records for this session immediately to prevent stale previews
+    # Clear database records for this session immediately to prevent stale previews
     if DB_AVAILABLE:
         try:
             conn_cl = get_mysql_connection()
@@ -443,7 +443,7 @@ async def generate_comic(
             cur_cl.close()
             conn_cl.close()
         except Exception as db_err:
-            print(f"⚠️  Failed to clear stale DB records: {db_err}")
+            print(f"[WARNING] Failed to clear stale DB records: {db_err}")
 
     try:
         from app.services.comic_service import ComicService
@@ -467,45 +467,7 @@ async def generate_comic(
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"Lỗi khi tạo comic: {str(gen_error)}")
 
-    # ── AI Analysis & Save to Database (if enabled) ──
-    if _ensure_db_managers() and _ensure_ai_modules() and (data.analyze_shot_type or data.classify_characters):
-        try:
-            print("🤖 Running AI Analysis on images...")
-            analyzer = ImageAnalyzer()
-            
-            # Get list of uploaded images from database
-            uploaded_images = session_mgr.get_session_images(data.session_id)
-            
-            for img_record in uploaded_images:
-                if img_record.get('is_cover'):
-                    continue  # Skip cover images
-                
-                img_path = os.path.join(input_folder, img_record['stored_filename'])
-                if not os.path.exists(img_path):
-                    continue
-                
-                try:
-                    # Run analysis
-                    analysis_result = analyzer.analyze_image(img_path)
-                    
-                    # Save to database
-                    ai_analysis_mgr.save_analysis(
-                        image_id=img_record['id'],
-                        session_id=data.session_id,
-                        analysis_type='full_analysis',
-                        shot_type=analysis_result.get('shot_type'),
-                        scene_classification=analysis_result.get('scene_type'),
-                        characters_detected=analysis_result.get('characters', []),
-                        face_count=analysis_result.get('face_count', 0),
-                        confidence_score=analysis_result.get('confidence', 0.0),
-                        raw_results=analysis_result
-                    )
-                except Exception as exc:
-                    logger.warning("AI Analysis failed for %s: %s", img_record['stored_filename'], exc)
 
-            logger.info("AI Analysis completed for %d images", len(uploaded_images))
-        except Exception as exc:
-            logger.warning("AI Analysis batch failed (continuing anyway): %s", exc)
 
     # ── Log activity ──
     log_activity(
@@ -532,9 +494,9 @@ async def generate_comic(
                 # Cố gắng upload trang 1 trước để user thấy ngay link cloud
                 first_page = str(pages[0])
                 res = upload_image(first_page, folder=f"comic_ai/{data.session_id}", public_id="page_1")
-                logger.info("☁️ Synchronous cloud upload for page 1 successful: %s", res.get('url'))
+                logger.info("[CLOUD] Synchronous cloud upload for page 1 successful: %s", res.get('url'))
             except Exception as e:
-                logger.warning("⚠️ Initial cloud upload failed: %s", e)
+                logger.warning("[WARNING] Initial cloud upload failed: %s", e)
         
         background_tasks.add_task(upload_session_to_cloudinary_bg, data.session_id)
 

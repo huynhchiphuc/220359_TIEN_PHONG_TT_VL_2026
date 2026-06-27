@@ -85,3 +85,5 @@ Desktop.ini
 temp_*
 pyflakes_*.txt
 router_generate_analysis.txt
+*.spec
+
